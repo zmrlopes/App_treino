@@ -8,7 +8,8 @@
   const EX_MAP = window.EX_MAP;
   const DAYS = ['SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB', 'DOM'];
   const DAY_FULL = { SEG: 'Segunda', TER: 'Terça', QUA: 'Quarta', QUI: 'Quinta', SEX: 'Sexta', 'SÁB': 'Sábado', DOM: 'Domingo' };
-  const GROUPS = ['Principais', 'Pernas', 'Peito', 'Costas', 'Ombros', 'Braços'];
+  const GROUPS = window.RM_GROUPS;
+  const BINFO = window.BLOCK_INFO;
   const STORE_KEY = 'th_state_' + PLAN.id;
 
   // ------------------------------------------------------------------ state
@@ -23,6 +24,8 @@
     logs: {},             // week -> {sono, energia, rpeAm, rpePm, dor, peso}
   });
   let S = load();
+  // migração de chaves antigas de 1RM
+  [['leg_curl_lying', 'leg_curl'], ['leg_curl_seated', 'leg_curl']].forEach(([a, b]) => { if (S.rm[a] && !S.rm[b]) S.rm[b] = S.rm[a]; });
   function load() {
     try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
     catch (e) { return defaults(); }
@@ -64,33 +67,58 @@
     return { week: w, day: diff % 7, started: true };
   }
 
-  // 1RM efectivo (próprio ou estimado a partir do lift base)
+  // 1RM guardada
   function rmFor(key) {
-    if (!key) return null;
-    if (S.rm[key]) return { kg: S.rm[key], est: false };
-    const l = LIFT[key];
-    if (l && l.derive && S.rm[l.derive.from]) return { kg: S.rm[l.derive.from] * l.derive.factor, est: true, from: LIFT[l.derive.from].name };
+    if (!key || !S.rm[key]) return null;
+    return { kg: S.rm[key] };
+  }
+  // Peso corporal: definido em Cargas Máx, ou último peso médio do diário
+  function bodyweight() {
+    if (S.bw) return S.bw;
+    for (let n = PLAN.weeksTotal; n >= 1; n--) { const p = (S.logs[n] || {}).peso; if (p) return +p; }
     return null;
   }
-  function repsLow(reps) { const m = String(reps).match(/\d+/); return m ? parseInt(m[0], 10) : null; }
+  function repsRange(reps) {
+    const m = String(reps).match(/(\d+)(?:–(\d+))?/);
+    return m ? [parseInt(m[1], 10), parseInt(m[2] || m[1], 10)] : null;
+  }
   function accessoryPct(reps) {
-    const lo = repsLow(reps);
-    if (lo == null) return null;
-    return (PLAN.accessoryPct.find(r => lo >= r.min) || null);
+    const r = repsRange(reps);
+    if (!r) return null;
+    return (PLAN.accessoryPct.find(a => r[0] >= a.min) || null);
+  }
+  // % 1RM a partir de reps + RIR (Epley invertido), para faixas fora da tabela
+  function pctFromReps(reps, rir) {
+    const r = repsRange(reps); if (!r) return null;
+    const p = n => Math.round(100 / (1 + (n + rir) / 30));
+    return [p(r[1]), p(r[0])];
   }
   // Prescrição de carga para um exercício numa semana
   function prescription(ex, w) {
-    const key = EX_MAP[ex.name];
-    if (key === undefined || key === null) return { kind: 'rir' };
-    const lift = LIFT[key];
-    if (lift.power) return { kind: 'power', key };
+    const m = EX_MAP[ex.name];
+    if (!m) return { kind: 'rir' };
+    const lift = LIFT[m.k], f = m.f || 1;
+    if (m.power) return { kind: 'power', key: m.k };
     let pct, src;
-    if (lift.main) { pct = w.pct; src = 'semana'; }
-    else { const a = accessoryPct(ex.reps); if (!a) return { kind: 'rir', key }; pct = a.pct; src = a.label; }
-    const rm = rmFor(key);
-    if (!rm) return { kind: 'needrm', key, pct, src, main: !!lift.main };
+    if (m.main) { pct = w.pct; src = 'semana'; }
+    else if (lift.bw) { pct = pctFromReps(ex.reps, w.rir); src = 'reps+RIR'; }
+    else {
+      const a = accessoryPct(ex.reps);
+      if (a) { pct = a.pct; src = a.label; } else { pct = pctFromReps(ex.reps, w.rir); src = 'reps+RIR'; }
+    }
+    if (!pct) return { kind: 'rir', key: m.k };
+    const est = f !== 1 || !!m.est;
+    const rm = rmFor(m.k);
+    if (!rm) return { kind: 'needrm', key: m.k, pct, src, main: !!m.main };
     const step = S.rounding || 2.5;
-    return { kind: 'kg', key, pct, src, main: !!lift.main, est: rm.est, lo: roundTo(rm.kg * pct[0] / 100, step), hi: roundTo(rm.kg * pct[1] / 100, step) };
+    if (lift.bw) {
+      const bw = bodyweight();
+      if (!bw) return { kind: 'needbw', key: m.k, pct };
+      const total = (bw + rm.kg) * f;
+      return { kind: 'lastro', key: m.k, pct, lo: Math.max(0, roundTo(total * pct[0] / 100 - bw, step)), hi: Math.max(0, roundTo(total * pct[1] / 100 - bw, step)) };
+    }
+    const base = rm.kg * f;
+    return { kind: 'kg', key: m.k, pct, src, main: !!m.main, est, f, lo: roundTo(base * pct[0] / 100, step), hi: roundTo(base * pct[1] / 100, step) };
   }
   function dayProgress(wn, d) {
     return { am: !!S.done[`${wn}-${d}-am`], pm: !!S.done[`${wn}-${d}-pm`] };
@@ -183,7 +211,7 @@
       <div class="block-stripe" style="background:${b.color}"></div>
       <div class="hero-top">
         <div>
-          <div class="hero-week"><small>BLOCO ${w.block} · ${esc(b.name.toUpperCase())}</small>SEMANA ${pad(wn)}</div>
+          <div class="hero-week"><small id="blockInfo" class="block-link">BLOCO ${w.block} · ${esc(b.name.toUpperCase())} ⓘ</small>SEMANA ${pad(wn)}</div>
           <div class="hero-phase">${esc(w.phase)} ${isDeload(w) ? '<span class="pill orange">Descarga</span>' : ''}</div>
         </div>
         <div class="week-nav">
@@ -228,16 +256,18 @@
       body = d.am.ex.map((ex, i) => {
         const p = prescription(ex, w);
         let target;
-        if (p.kind === 'kg') target = `<span class="target"><b>${fmtKg(p.lo)}–${fmtKg(p.hi)}</b> kg</span><span class="target rir">${p.pct[0]}–${p.pct[1]}%${p.est ? ' · est.' : ''}</span>`;
+        if (p.kind === 'kg') target = `<span class="target"><b>${fmtKg(p.lo)}–${fmtKg(p.hi)}</b> kg</span><span class="target rir">${p.pct[0]}–${p.pct[1]}%${p.est ? ` · ≈ ${esc(LIFT[p.key].name)}${p.f !== 1 ? ' ×' + fmtKg(p.f) : ''}` : ''}</span>`;
+        else if (p.kind === 'lastro') target = p.hi > 0 ? `<span class="target"><b>+${fmtKg(p.lo)}–${fmtKg(p.hi)}</b> kg lastro</span>` : `<span class="target"><b>Peso corporal</b></span>`;
+        else if (p.kind === 'needbw') target = `<span class="target set" data-gobw="1">＋ definir peso corporal</span>`;
         else if (p.kind === 'needrm') target = `<span class="target set" data-rm="${p.key}">＋ definir 1RM · ${p.pct[0]}–${p.pct[1]}%</span>`;
         else if (p.kind === 'power') target = `<span class="target rir">Carga leve · velocidade</span>`;
         else target = `<span class="target rir">RIR ${w.rir} · técnica</span>`;
         const usedKey = `${wn}-${di}-${i}`;
-        const showLog = p.kind !== 'rir' || /pull-up|lunge|step-up|split/i.test(ex.name);
+        const showLog = p.kind !== 'rir' || /lunge|step-up|split|hack|gémeos|glute|curl cabo|tríceps barra|cabo/i.test(ex.name);
         return `<div class="ex">
           <div class="ex-name">${esc(ex.name)}${p.main ? '<span class="ex-main-badge">PRINCIPAL</span>' : ''}</div>
-          <div class="ex-scheme">${ex.sets}×${esc(ex.reps)}</div>
-          ${ex.note ? `<div class="muted" style="grid-column:1/-1;font-size:15px">${esc(ex.note)}</div>` : ''}
+          <div class="ex-scheme">${ex.sets}×${esc(ex.reps)}${/^s(\/lado)?$/.test(ex.note) ? ' ' + esc(ex.note) : ''}</div>
+          ${ex.note && !/^s(\/lado)?$/.test(ex.note) ? `<div class="muted" style="grid-column:1/-1;font-size:15px">${esc(ex.note)}</div>` : ''}
           <div class="ex-target">${target}
             ${showLog ? `<label class="log-input"><input inputmode="decimal" placeholder="—" data-used="${usedKey}" value="${S.used[usedKey] || ''}"><span>KG</span></label>` : ''}
           </div>
@@ -261,6 +291,8 @@
       const n = parseNum(inp.value); if (n) S.used[inp.dataset.used] = n; else delete S.used[inp.dataset.used]; save();
     });
     document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => openRmSheet(b.dataset.rm));
+    document.querySelectorAll('[data-gobw]').forEach(b => b.onclick = () => { ui.rmGroup = 'Principais'; go('cargas'); });
+    const bi = $('#blockInfo'); if (bi) bi.onclick = () => openBlockSheet(weekObj(ui.week).block);
     const gl = $('#goLoads'); if (gl) gl.onclick = () => { ui.rmGroup = 'Principais'; go('cargas'); };
     const rp = $('#restPeso'); if (rp) rp.onchange = () => { const n = parseNum(rp.value); S.logs[ui.week] = Object.assign({}, S.logs[ui.week], { peso: n || '' }); save(); toast('Peso registado'); };
     const td = $('#toDiary'); if (td) td.onclick = () => { ui.diaryWeek = ui.week; go('diario'); };
@@ -269,8 +301,8 @@
   // ------------------------------------------------------------------ PLANO
   function viewPlan() {
     const pos = currentPos();
-    const blocks = PLAN.blocks.map(b => `<div class="card block-card"><div class="block-stripe" style="background:${b.color}"></div>
-      <div class="b-n">BLOCO ${b.n}</div><div class="b-name">${esc(b.name)}</div><div class="b-w">SEM ${b.weeks}</div></div>`).join('');
+    const curBlock = pos.started ? weekObj(pos.week).block : 0;
+    const blocks = PLAN.blocks.map(b => blockCard(b, b.n === curBlock)).join('');
     const weeks = PLAN.weeks.map(w => {
       const p = Math.round(weekProgress(w.n) * 100);
       return `<button class="wk ${pos.started && w.n === pos.week ? 'current' : ''} ${isDeload(w) ? 'deload' : ''}" data-week="${w.n}">
@@ -285,7 +317,10 @@
     const engine = PLAN.engine.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('');
     return `
       <div class="section-title" style="margin-top:4px">Blocos da operação</div>
-      <div class="blocks">${blocks}</div>
+      <div class="blocks-x">${blocks}</div>
+      <button class="btn ghost block" id="pdfChart" style="margin-top:10px">Ver quadro original do PDF</button>
+      <div class="section-title">Progressão de carga · % 1RM</div>
+      <div class="card" style="padding:12px 10px 8px">${loadChart(pos)}</div>
       <div class="section-title">24 semanas</div>
       <div class="weeks">${weeks}</div>
       <div class="section-title">% carga por semana</div>
@@ -296,7 +331,57 @@
       <div class="card corner"><ul class="notes">${PLAN.notes.map(n => `<li>${esc(n)}</li>`).join('')}
         ${PLAN.accessoryPct.map(a => `<li>Acessórios ${a.label}: ${a.pct[0]}–${a.pct[1]}% 1RM</li>`).join('')}</ul></div>`;
   }
+  function blockCard(b, current) {
+    const i = BINFO[b.n];
+    const list = (t, arr) => `<div class="bi-h">${t}</div><ul>${arr.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    return `<div class="card block-detail ${current ? 'current' : ''}">
+      <div class="bd-head" style="background:${b.color}"><div class="b-n">BLOCO ${b.n} · SEM ${b.weeks}</div><div class="b-name">${esc(b.name)}</div>${current ? '<span class="pill green">Atual</span>' : ''}</div>
+      <div class="bd-body">
+        ${list('Objetivos', i.obj)}${list('Foco', i.foco)}
+        <div class="bd-iv"><div><div class="bi-h">Intensidade</div><b>${esc(i.int)}</b></div><div><div class="bi-h">Volume</div><b>${esc(i.vol)}</b></div></div>
+        ${list('Testes chave', i.testes)}
+        <div class="bd-deload"><span class="bi-h">Deload</span> ${esc(i.deload)}</div>
+      </div></div>`;
+  }
+  function openBlockSheet(n) {
+    openSheet(blockCard(PLAN.blocks[n - 1], false) + '<button class="btn ghost block" data-close style="margin-top:12px">Fechar</button>');
+  }
+  // Gráfico: faixa de % 1RM (front squat e supino) por semana
+  function loadChart(pos) {
+    const W = 340, H = 190, L = 30, R = 6, T = 10, B = 34, max = 90, min = 30;
+    const bw = (W - L - R) / 24;
+    const Y = v => T + (max - v) / (max - min) * (H - T - B);
+    let g = '';
+    [40, 50, 60, 70, 80, 90].forEach(v => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="ch-grid"/><text x="${L - 5}" y="${Y(v) + 3.5}" class="ch-ax" text-anchor="end">${v}</text>`; });
+    let bars = '', labels = '';
+    PLAN.weeks.forEach((w, i) => {
+      const x = L + i * bw + 1.5, wd = bw - 3, y1 = Y(w.pct[1]), y0 = Y(w.pct[0]);
+      const dl = isDeload(w), cur = pos.started && w.n === pos.week;
+      bars += `<g class="ch-bar" data-tip="S${pad(w.n)} · ${w.pct[0]}–${w.pct[1]}% 1RM${dl ? ' · descarga' : ''}">
+        <rect x="${L + i * bw}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent"/>
+        <rect x="${x}" y="${y1}" width="${wd}" height="${Math.max(3, y0 - y1)}" rx="2" fill="${dl ? '#6b705c' : '#e0862e'}"/>
+        ${cur ? `<path d="M${x + wd / 2 - 4} ${y1 - 8} h8 l-4 5 z" fill="#e6dcc0"/>` : ''}
+        ${dl ? `<text x="${x + wd / 2}" y="${y1 - 3}" class="ch-d" text-anchor="middle">D</text>` : ''}</g>`;
+    });
+    PLAN.blocks.forEach(b => {
+      const i0 = (b.n - 1) * 4, x0 = L + i0 * bw, x1 = x0 + 4 * bw;
+      labels += `<line x1="${x0 + 2}" x2="${x1 - 2}" y1="${H - B + 8}" y2="${H - B + 8}" stroke="${b.color}" stroke-width="3"/>
+        <text x="${(x0 + x1) / 2}" y="${H - B + 22}" class="ch-ax" text-anchor="middle">B${b.n}</text>`;
+    });
+    return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Percentagem de 1RM por semana">${g}${bars}${labels}</svg><div class="ch-tip" id="chTip"></div></div>
+      <div class="row mono muted" style="font-size:12px;gap:14px;padding:4px 6px 0;flex-wrap:wrap"><span><i class="lg" style="background:#e0862e"></i>Desenvolvimento</span><span><i class="lg" style="background:#6b705c"></i>D · Descarga</span><span>▼ semana atual</span></div>`;
+  }
   function bindPlan() {
+    $('#pdfChart').onclick = () => openSheet(`<h3>Quadro do plano</h3><p>Rode o telemóvel ou faça zoom para ler.</p>
+      <div class="pdf-img"><img src="img/blocos-pdf.jpg" alt="Quadro de blocos do PDF"></div>
+      <button class="btn ghost block" data-close style="margin-top:12px">Fechar</button>`);
+    const tip = $('#chTip');
+    document.querySelectorAll('.ch-bar').forEach(g => {
+      const show = () => { const r = g.getBoundingClientRect(), pr = g.ownerSVGElement.getBoundingClientRect();
+        tip.textContent = g.dataset.tip; tip.style.left = Math.min(Math.max(r.left - pr.left + r.width / 2, 60), pr.width - 60) + 'px'; tip.classList.add('show'); };
+      g.addEventListener('mouseenter', show); g.addEventListener('click', show);
+      g.addEventListener('mouseleave', () => tip.classList.remove('show'));
+    });
     document.querySelectorAll('[data-week]').forEach(b => b.onclick = () => { ui.week = +b.dataset.week; ui.day = 0; go('missao'); });
   }
 
@@ -305,17 +390,18 @@
     const pos = currentPos(); const w = weekObj(pos.week);
     const counts = Object.fromEntries(GROUPS.map(g => [g, LIFTS.filter(l => l.group === g && S.rm[l.key]).length]));
     const totals = Object.fromEntries(GROUPS.map(g => [g, LIFTS.filter(l => l.group === g).length]));
-    const fs = rmFor('front_squat'), bp = rmFor('bench');
-    const sumCard = (label, rm) => `<div class="stat"><div class="stat-l">${label}</div><div class="stat-v">${rm ? fmtKg(rm.kg) + ' <small>KG</small>' : '<small>— por definir</small>'}</div>
-      ${rm ? `<div class="stat-l" style="color:var(--orange);margin-top:3px">S${pad(pos.week)}: ${fmtKg(roundTo(rm.kg * w.pct[0] / 100, S.rounding))}–${fmtKg(roundTo(rm.kg * w.pct[1] / 100, S.rounding))} kg</div>` : ''}</div>`;
+    const weekLoad = kg => `S${pad(pos.week)}: ${fmtKg(roundTo(kg * w.pct[0] / 100, S.rounding))}–${fmtKg(roundTo(kg * w.pct[1] / 100, S.rounding))} kg`;
+    const isMainKey = k => k === 'front_squat' || k === 'bench';
+    const sumCard = l => { const rm = rmFor(l.key); return `<div class="stat"><div class="stat-l">${esc(l.name)}</div><div class="stat-v">${rm ? (l.bw ? '+' : '') + fmtKg(rm.kg) + ' <small>KG</small>' : '<small>— por definir</small>'}</div>
+      ${rm && isMainKey(l.key) ? `<div class="stat-l" style="color:var(--orange);margin-top:3px">${weekLoad(rm.kg)}</div>` : ''}${rm && l.bw ? '<div class="stat-l" style="margin-top:3px">lastro máximo</div>' : ''}</div>`; };
+    const bw = bodyweight();
 
     const list = LIFTS.filter(l => l.group === ui.rmGroup).map(l => {
       const own = S.rm[l.key];
       const eff = rmFor(l.key);
       const sub = [];
-      if (!own && eff && eff.est) sub.push(`<span class="est">≈ ${fmtKg(eff.kg)} kg estimado (${Math.round(l.derive.factor * 100)}% ${esc(eff.from)})</span>`);
-      if (l.main && eff) sub.push(`<span class="wkload">S${pad(pos.week)} → ${fmtKg(roundTo(eff.kg * w.pct[0] / 100, S.rounding))}–${fmtKg(roundTo(eff.kg * w.pct[1] / 100, S.rounding))} kg</span>`);
-      if (l.power) sub.push('<span>Potência: carga leve</span>');
+      if (isMainKey(l.key) && eff) sub.push(`<span class="wkload">${weekLoad(eff.kg)}</span>`);
+      if (l.bw) sub.push(`<span class="est">kg de lastro (acima do peso corporal)</span>`);
       const last = [...S.rmHistory].reverse().find(h => h.key === l.key);
       if (last) sub.push(`<span>atualizado ${last.date.slice(8, 10)}/${last.date.slice(5, 7)}</span>`);
       sub.push(`<button class="calc-link" data-calc="${l.key}">calcular 1RM</button>`);
@@ -324,7 +410,7 @@
         <div class="stepper">
           <button data-step="${l.key}" data-d="-1" aria-label="menos">−</button>
           <input inputmode="decimal" data-rmin="${l.key}" value="${own ? fmtKg(own) : ''}" placeholder="${eff ? fmtKg(eff.kg) : '—'}" aria-label="1RM ${esc(l.name)}">
-          <span class="unit">KG</span>
+          <span class="unit">${l.bw ? '+KG' : 'KG'}</span>
           <button data-step="${l.key}" data-d="1" aria-label="mais">+</button>
         </div>
         <div class="rm-sub">${sub.join('')}</div>
@@ -333,8 +419,10 @@
 
     return `
       <div class="section-title" style="margin-top:4px">Cargas máximas · 1RM</div>
-      <div class="rm-summary">${sumCard('Front Squat', fs)}${sumCard('Supino', bp)}</div>
-      <p class="muted" style="margin:12px 2px 14px;font-size:15px;line-height:1.35">A app calcula os kg de cada série a partir destes valores: principais pela % da semana, acessórios pela faixa de reps (8–12: 55–75% · 12–15: 45–65% · 15–20: 35–55%). Sem 1RM conhecida → RIR e técnica.</p>
+      <div class="rm-summary">${LIFTS.filter(l => l.group === 'Principais').map(sumCard).join('')}</div>
+      <div class="card" style="margin-top:10px"><div class="form"><div class="field"><label>Peso corporal<small>${S.bw ? 'para calcular o lastro das elevações' : bw ? 'último peso do diário: ' + fmtKg(bw) + ' kg' : 'para calcular o lastro das elevações'}</small></label>
+        <div class="stepper"><input id="bwIn" inputmode="decimal" value="${S.bw ? fmtKg(S.bw) : ''}" placeholder="${bw ? fmtKg(bw) : '—'}"><span class="unit">KG</span></div></div></div></div>
+      <p class="muted" style="margin:12px 2px 14px;font-size:15px;line-height:1.35">4 cargas máximas por grupo. Front squat e supino seguem a % da semana; os acessórios a faixa de reps (8–12: 55–75% · 12–15: 45–65% · 15–20: 35–55%). Variantes (pausa, unilateral, inclinado…) são estimadas a partir destes valores.</p>
       <div class="seg">${GROUPS.map(g => `<button class="${g === ui.rmGroup ? 'on' : ''}" data-group="${g}">${g}<span class="cnt">${counts[g]}/${totals[g]}</span></button>`).join('')}</div>
       <div class="card corner rm-list">${list}</div>
       <div class="section-title">Backup</div>
@@ -356,11 +444,12 @@
       setRm(inp.dataset.rmin, parseNum(inp.value)); render(); toast('Carga máxima guardada');
     });
     document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
-      const key = b.dataset.step, cur = S.rm[key] || (rmFor(key) ? roundTo(rmFor(key).kg, 2.5) : 0);
+      const key = b.dataset.step, cur = S.rm[key] || 0;
       const next = Math.max(0, cur + (+b.dataset.d) * 2.5);
       setRm(key, next || null); render();
     });
     document.querySelectorAll('[data-calc]').forEach(b => b.onclick = () => openRmSheet(b.dataset.calc));
+    $('#bwIn').onchange = () => { S.bw = parseNum($('#bwIn').value) || null; save(); render(); toast('Peso corporal guardado'); };
     $('#exportBtn').onclick = exportData;
     $('#importBtn').onclick = () => $('#importFile').click();
     $('#importFile').onchange = importData;
@@ -371,13 +460,13 @@
     const l = LIFT[key], eff = rmFor(key);
     openSheet(`
       <h3>${esc(l.name)}</h3>
-      <p>Introduz diretamente a tua 1RM, ou calcula-a a partir de uma série recente (peso × repetições até ~10 reps).</p>
-      <div class="set-row"><label>1RM (kg)</label>
+      <p>${l.bw ? 'Elevações: introduz o lastro máximo (kg acrescentados ao corpo) para 1 repetição, ou calcula-o a partir de uma série recente.' : 'Introduz diretamente a tua 1RM, ou calcula-a a partir de uma série recente (peso × repetições até ~10 reps).'}</p>
+      <div class="set-row"><label>${l.bw ? 'Lastro máximo 1RM (kg)' : '1RM (kg)'}</label>
         <div class="stepper" style="width:100%"><input id="shRm" inputmode="decimal" style="flex:1;width:auto" value="${S.rm[key] ? fmtKg(S.rm[key]) : ''}" placeholder="${eff ? fmtKg(eff.kg) : '—'}"><span class="unit">KG</span></div>
       </div>
       <div class="section-title" style="margin-top:6px">Calculadora</div>
       <div class="calc-grid">
-        <div><label>Peso levantado</label><div class="stepper"><input id="cW" inputmode="decimal" style="width:100%" placeholder="kg"></div></div>
+        <div><label>${l.bw ? 'Lastro usado' : 'Peso levantado'}</label><div class="stepper"><input id="cW" inputmode="decimal" style="width:100%" placeholder="kg"></div></div>
         <div><label>Repetições</label><div class="stepper"><input id="cR" inputmode="numeric" style="width:100%" placeholder="reps"></div></div>
       </div>
       <div class="calc-result"><div class="l">1RM estimada</div><div class="v" id="cOut">—</div><div class="l" id="cFormula">Epley / Brzycki (média)</div></div>
@@ -386,12 +475,14 @@
     `);
     const out = $('#cOut'), rmIn = $('#shRm');
     const pctTable = kg => {
-      $('#cPct').innerHTML = kg ? [95, 90, 85, 80, 75, 70, 65, 60, 55, 50].map(p => `<tr><td>${p}%</td><td>${fmtKg(roundTo(kg * p / 100, S.rounding))} kg</td></tr>`).join('') : '';
+      $('#cPct').innerHTML = kg && !l.bw ? [95, 90, 85, 80, 75, 70, 65, 60, 55, 50].map(p => `<tr><td>${p}%</td><td>${fmtKg(roundTo(kg * p / 100, S.rounding))} kg</td></tr>`).join('') : '';
     };
     const calc = () => {
       const w = parseNum($('#cW').value), r = parseNum($('#cR').value);
+      if (l.bw && !bodyweight()) { out.textContent = 'Define o peso corporal'; return; }
       if (!w || !r) { out.textContent = '—'; pctTable(parseNum(rmIn.value)); return; }
-      const est = r === 1 ? w : (w * (1 + r / 30) + w * 36 / (37 - Math.min(r, 36))) / 2;
+      const bwKg = l.bw ? (bodyweight() || 0) : 0, tot = w + bwKg;
+      const est = (r === 1 ? tot : (tot * (1 + r / 30) + tot * 36 / (37 - Math.min(r, 36))) / 2) - bwKg;
       const v = Math.round(est * 2) / 2;
       out.textContent = fmtKg(v) + ' kg'; rmIn.value = fmtKg(v); pctTable(v);
       $('#cFormula').textContent = r > 10 ? 'Atenção: >10 reps reduz a precisão' : 'Epley / Brzycki (média)';
