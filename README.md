@@ -1,4 +1,4 @@
-# Tactical Hybrid — app de treino
+# KAPANGA TRAIN — app de treino
 
 Web app instalável no telemóvel (PWA) com o plano **Tactical Hybrid · Hypertrophy Edition** (24 semanas, AM + PM).
 Funciona offline e guarda os dados apenas no telemóvel de cada atleta.
