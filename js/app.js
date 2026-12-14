@@ -134,7 +134,7 @@
   function viewOnboard() {
     return `
     <div class="card corner onboard">
-      <img src="icons/icon.svg" alt="">
+      <img src="img/kapanga-logo.jpg" alt="Kapanga" class="ob-logo">
       <h2>${esc(CFG.APP_NAME)}</h2>
       <div class="tag">${esc(CFG.APP_TAGLINE)} · ${PLAN.weeksTotal} semanas</div>
       <div class="stack">

@@ -1,7 +1,7 @@
 /* Service worker: a app funciona offline no ginásio. Aumentar VERSION a cada alteração. */
-const VERSION = 'th-v1';
+const VERSION = 'th-v2';
 const CORE = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/exercises.js', 'js/app.js', 'data/plan.js',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'img/kapanga-logo.jpg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
