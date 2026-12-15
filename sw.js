@@ -1,6 +1,6 @@
 /* Service worker: a app funciona offline no ginásio. Aumentar VERSION a cada alteração. */
-const VERSION = 'th-v5';
-const CORE = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/exercises.js', 'js/app.js', 'data/plan.js',
+const VERSION = 'th-v6';
+const CORE = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/exercises.js', 'js/plancodec.js', 'js/admin.js', 'js/app.js', 'data/plan.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'img/kapanga-logo.jpg', 'img/blocos-pdf.jpg'];
 
 self.addEventListener('install', e => {

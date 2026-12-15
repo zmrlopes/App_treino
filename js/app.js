@@ -31,6 +31,9 @@
     catch (e) { return defaults(); }
   }
   function save() { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+  // Plano personalizado enviado pelo PT (só as diferenças em relação ao plano base)
+  function applyCustom() { PLAN.weeks = window.PlanCodec.merge(S.custom ? S.custom.w : null); }
+  applyCustom();
 
   const ui = { tab: 'missao', week: null, day: null, rmGroup: 'Principais', diaryWeek: null };
 
@@ -95,9 +98,10 @@
   }
   // Prescrição de carga para um exercício numa semana
   function prescription(ex, w) {
-    const m = EX_MAP[ex.name];
+    const m = ex.rm === '-' ? null : ex.rm ? { k: ex.rm } : EX_MAP[ex.name];
     if (!m) return { kind: 'rir' };
     const lift = LIFT[m.k], f = m.f || 1;
+    if (!lift) return { kind: 'rir' };
     if (m.power) return { kind: 'power', key: m.k };
     let pct, src;
     if (m.main) { pct = w.pct; src = 'semana'; }
@@ -142,7 +146,7 @@
   // ------------------------------------------------------------------ chrome
   function renderChrome() {
     $('#brandName').textContent = CFG.APP_NAME;
-    $('#brandSub').textContent = S.athlete ? 'OPERADOR · ' + S.athlete : CFG.APP_TAGLINE;
+    $('#brandSub').textContent = ui.tab === 'admin' ? 'MODO PT · ADMINISTRADOR' : S.athlete ? 'OPERADOR · ' + S.athlete : CFG.APP_TAGLINE;
     document.title = CFG.APP_NAME;
     document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   }
@@ -151,6 +155,8 @@
   function render() {
     renderChrome();
     const v = $('#view');
+    document.body.classList.toggle('admin-mode', ui.tab === 'admin');
+    if (ui.tab === 'admin') { v.innerHTML = window.ADMIN.view(); window.ADMIN.bind(); return; }
     if (!S.startDate) { v.innerHTML = viewOnboard(); bindOnboard(); return; }
     if (ui.tab === 'missao') { v.innerHTML = viewMission(); bindMission(); }
     else if (ui.tab === 'plano') { v.innerHTML = viewPlan(); bindPlan(); }
@@ -550,6 +556,13 @@
       <div class="set-row"><label>Arredondar cargas a</label>
         <div class="radio-row">${[1, 2, 2.5, 5].map(v => `<button class="${S.rounding === v ? 'on' : ''}" data-round="${v}">${fmtKg(v)} kg</button>`).join('')}</div></div>
       <div class="row" style="margin-top:6px"><button class="btn ghost" data-close style="flex:1">Fechar</button><button class="btn orange" id="stSave" style="flex:1.4">Guardar</button></div>
+      <div class="section-title">Plano de treino</div>
+      <p style="margin-top:0">${S.custom ? `<span class="pill green">Personalizado pelo PT</span> recebido a ${esc(S.custom.recv || '')}${S.custom.n ? ' · ' + esc(S.custom.n) : ''}` : '<span class="pill">Plano base</span> igual ao PDF'}</p>
+      <div class="set-row"><label>Recebeste um link do PT? Cola-o aqui</label>
+        <div class="row"><input class="txt-input" id="stCode" placeholder="https://…#p=…" style="flex:1"><button class="btn" id="stImport">OK</button></div></div>
+      ${S.custom ? '<button class="btn ghost block" id="stBase">Voltar ao plano base</button>' : ''}
+      <div class="section-title">Personal trainer</div>
+      <button class="btn ghost block" id="stAdmin">🔒 Modo PT (administrador)</button>
       <div class="section-title">Zona de perigo</div>
       <button class="btn danger block" id="stReset">Apagar todos os dados</button>
       <p class="muted" style="font-size:14px;margin-top:12px">${esc(CFG.APP_NAME)} · ${esc(PLAN.title)} ${esc(PLAN.edition)} · dados guardados apenas neste telemóvel.</p>
@@ -563,9 +576,14 @@
       if ($('#stStart').value) S.startDate = $('#stStart').value;
       S.rounding = round; save(); ui.week = null; closeSheet(); render(); toast('Definições guardadas');
     };
+    $('#stImport').onclick = () => { const c = $('#stCode').value.trim(); if (c) { closeSheet(); receivePlan(c); } };
+    const sb = $('#stBase'); if (sb) sb.onclick = () => {
+      if (confirm('Voltar ao plano base do PDF? As alterações do PT deixam de aparecer.')) { delete S.custom; save(); applyCustom(); closeSheet(); render(); toast('Plano base reposto'); }
+    };
+    $('#stAdmin').onclick = () => { closeSheet(); window.ADMIN.open(); };
     $('#stReset').onclick = () => {
       if (confirm('Apagar cargas, registos e progresso? Esta ação não pode ser desfeita.')) {
-        localStorage.removeItem(STORE_KEY); S = load(); ui.week = null; closeSheet(); render();
+        localStorage.removeItem(STORE_KEY); S = load(); applyCustom(); ui.week = null; closeSheet(); render();
       }
     };
   }
@@ -582,7 +600,7 @@
     r.onload = () => {
       try {
         const data = JSON.parse(r.result); if (!data.state) throw new Error();
-        S = Object.assign(defaults(), data.state); save(); render(); toast('Dados importados');
+        S = Object.assign(defaults(), data.state); save(); applyCustom(); render(); toast('Dados importados');
       } catch (err) { toast('Ficheiro inválido'); }
     };
     r.readAsText(f);
@@ -596,6 +614,37 @@
   }
   function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet').setAttribute('aria-hidden', 'true'); }
 
+  // ------------------------------------------------------------------ plano recebido do PT
+  async function receivePlan(code) {
+    let obj;
+    try { obj = await window.PlanCodec.decode(code); }
+    catch (e) { toast('Link inválido'); return; }
+    const n = window.PlanCodec.count(obj.w);
+    openSheet(`
+      <h3>Plano do PT</h3>
+      <p>O teu PT enviou-te um plano personalizado${obj.n ? ' para <b>' + esc(obj.n) + '</b>' : ''}: ${n} alteraç${n === 1 ? 'ão' : 'ões'} ao plano base.
+      As tuas cargas máximas, registos e progresso mantêm-se.</p>
+      <div class="row"><button class="btn ghost" data-close style="flex:1">Cancelar</button><button class="btn orange" id="rcvOk" style="flex:1.4">Instalar plano</button></div>`);
+    $('#rcvOk').onclick = () => {
+      S.custom = { w: obj.w, n: obj.n || '', t: obj.t || 0, recv: new Date().toLocaleDateString('pt-PT') };
+      if (!S.athlete && obj.n) S.athlete = String(obj.n).toUpperCase();
+      save(); applyCustom(); closeSheet(); ui.week = null; ui.tab = 'missao'; render(); toast('Plano do PT instalado ✔');
+    };
+  }
+  function checkHash() {
+    const m = location.hash.match(/[#&]p=([A-Za-z0-9_-]+)/);
+    if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    receivePlan(m[1]);
+  }
+
+  // API usada pelo modo PT (js/admin.js)
+  window.APP = {
+    get state() { return S; }, LIFTS, LIFT, EX_MAP, DAYS, DAY_FULL,
+    esc, fmtKg, pad, toast, openSheet, closeSheet, render, go,
+    setTab: t => { ui.tab = t; }, applyCustomTo: obj => { S.custom = obj; save(); applyCustom(); ui.week = null; },
+  };
+
   // ------------------------------------------------------------------ boot
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
     if (b.dataset.tab === 'missao' && ui.tab === 'missao') { ui.week = null; }
@@ -605,6 +654,8 @@
   $('#btnSettings').onclick = openSettings;
   $('.sheet-backdrop').onclick = closeSheet;
   render();
+  checkHash();
+  window.addEventListener('hashchange', checkHash);
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

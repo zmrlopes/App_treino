@@ -347,3 +347,39 @@ table.tbl { width: 100%; border-collapse: collapse; font-family: var(--mono); fo
 .ch-tip { position: absolute; top: -4px; transform: translateX(-50%); background: var(--sand); color: #151910; font-family: var(--mono); font-size: 13px; padding: 4px 8px; border-radius: 4px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s; }
 .ch-tip.show { opacity: 1; }
 .lg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+/* ---------- modo PT ---------- */
+body.admin-mode .tabbar { display: none; }
+body.admin-mode .view { padding-bottom: calc(40px + var(--safe-b)); }
+body.admin-mode .topbar { border-bottom-color: var(--orange); }
+.adm-hero .hero-top { align-items: center; }
+.adm-st { padding: 14px; margin-bottom: 10px; }
+.adm-st-name { font-family: var(--stencil); font-size: 20px; letter-spacing: 1px; color: var(--sand); text-transform: uppercase; }
+.adm-st-act { display: grid; grid-template-columns: 1fr 1fr 52px; gap: 8px; margin-top: 12px; }
+.adm-st-act .btn { padding: 0 8px; }
+.adm-weeks { display: flex; gap: 5px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; scrollbar-width: none; }
+.adm-weeks::-webkit-scrollbar { display: none; }
+.adm-wk { flex: none; width: 38px; height: 34px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg2); color: var(--muted); font-family: var(--mono); font-size: 14px; cursor: pointer; position: relative; }
+.adm-wk.on { background: var(--olive); color: var(--sand); border-color: var(--olive-hi); }
+.adm-wk.chg::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); }
+.adm-week-f { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.adm-week-f label, .adm-ex-row label { font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; display: grid; gap: 4px; }
+.adm-week-f .txt-input { height: 42px; text-align: center; font-size: 18px; }
+.day .dots i.chg { background: var(--orange); }
+.adm-kind { margin-left: auto; }
+.adm-kind button { flex: none; padding: 0 10px; height: 34px; font-size: 13px; }
+.adm-body { padding: 12px 14px; display: grid; gap: 10px; }
+.adm-ex { border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: var(--bg2); display: grid; gap: 8px; }
+.adm-ex-top { display: flex; gap: 8px; align-items: center; }
+.adm-num { font-family: var(--stencil); color: var(--khaki); width: 18px; text-align: center; }
+.adm-name { flex: 1; min-width: 0; font-family: var(--body); font-weight: 700; font-size: 17px; }
+.adm-ctrl { display: flex; gap: 4px; }
+.adm-ctrl button { width: 34px; height: 40px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel2); color: var(--khaki); cursor: pointer; font-size: 16px; }
+.adm-ctrl button[data-del] { color: var(--red); }
+.adm-ex-row { display: grid; grid-template-columns: 64px 92px 1fr; gap: 8px; }
+.adm-ex-row .txt-input { height: 40px; font-size: 16px; padding: 0 8px; }
+.adm-rm small { text-transform: none; letter-spacing: 0; color: var(--khaki); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-rm select { font-family: var(--body); font-size: 15px; }
+.adm-note { height: 38px; font-size: 14px; font-family: var(--body); }
+.adm-text { height: auto; min-height: 96px; padding: 10px 12px; font-family: var(--body); font-size: 16px; line-height: 1.35; resize: vertical; }
+a.btn { text-decoration: none; }

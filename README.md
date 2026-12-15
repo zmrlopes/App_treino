@@ -28,3 +28,11 @@ e regenerar `data/plan.js` (ver início do ficheiro). Exercícios novos têm de 
 ## Publicar
 É um site estático: basta servir a pasta (ex.: GitHub Pages). No telemóvel, abrir o link e "Adicionar ao ecrã principal".
 Testar localmente: `python3 -m http.server` e abrir http://localhost:8000.
+
+## Modo PT (administrador)
+⚙ Definições → **Modo PT** (protegido por PIN neste telemóvel).
+- Criar alunos e, para cada um, alterar por semana/dia: exercícios AM (nome, séries, reps, nota, 1RM associada), sessões PM, % de carga e RIR.
+- "Copiar este dia para as outras semanas do bloco" e "Repor dia original".
+- **Enviar**: gera um link (WhatsApp, partilhar ou copiar). O aluno abre-o e carrega em "Instalar plano"; as cargas e registos dele mantêm-se.
+- O link leva apenas as diferenças em relação ao plano base (`js/plancodec.js`), comprimidas.
+- O PIN só impede o acesso casual a partir deste telemóvel; não é uma proteção forte.
