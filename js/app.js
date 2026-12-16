@@ -20,12 +20,14 @@
     rm: {},               // key -> kg
     rmHistory: [],        // {key, kg, date}
     done: {},             // "w-d-am" -> true
-    used: {},             // "w-d-i" -> kg usados
+    used: {},             // "w-d-i" -> [kg série 1, kg série 2, …]
     logs: {},             // week -> {sono, energia, rpeAm, rpePm, dor, peso}
   });
   let S = load();
   // migração de chaves antigas de 1RM
   [['leg_curl_lying', 'leg_curl'], ['leg_curl_seated', 'leg_curl']].forEach(([a, b]) => { if (S.rm[a] && !S.rm[b]) S.rm[b] = S.rm[a]; });
+  // cargas usadas: antes era um número por exercício, agora uma lista por série
+  Object.keys(S.used).forEach(k => { if (!Array.isArray(S.used[k])) S.used[k] = [S.used[k]]; });
   function load() {
     try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
     catch (e) { return defaults(); }
@@ -123,6 +125,18 @@
     }
     const base = rm.kg * f;
     return { kind: 'kg', key: m.k, pct, src, main: !!m.main, est, f, lo: roundTo(base * pct[0] / 100, step), hi: roundTo(base * pct[1] / 100, step) };
+  }
+  // cargas registadas no mesmo exercício (mesmo dia) na semana anterior com registo
+  function prevUsed(wn, di, name) {
+    for (let n = wn - 1; n >= 1; n--) {
+      const d = weekObj(n).days[di];
+      if (!d || d.am.kind !== 'lift') continue;
+      const i = d.am.ex.findIndex(e => e.name === name);
+      if (i < 0) continue;
+      const u = (S.used[`${n}-${di}-${i}`] || []).filter(Boolean);
+      if (u.length) return `S${pad(n)} · ` + u.map(fmtKg).join(' / ');
+    }
+    return '';
   }
   function dayProgress(wn, d) {
     return { am: !!S.done[`${wn}-${d}-am`], pm: !!S.done[`${wn}-${d}-pm`] };
@@ -269,14 +283,28 @@
         else if (p.kind === 'power') target = `<span class="target rir">Carga leve · velocidade</span>`;
         else target = `<span class="target rir">RIR ${w.rir} · técnica</span>`;
         const usedKey = `${wn}-${di}-${i}`;
-        const showLog = p.kind !== 'rir' || /lunge|step-up|split|hack|gémeos|glute|curl cabo|tríceps barra|cabo/i.test(ex.name);
-        return `<div class="ex">
+        const showLog = !/prancha|dead bug|hanging knee|box jump|ab wheel|lançamento/i.test(ex.name);
+        const used = S.used[usedKey] || [];
+        const unit = p.kind === 'lastro' || p.kind === 'needbw' ? '+kg' : 'kg';
+        const sugg = p.kind === 'kg' || (p.kind === 'lastro' && p.hi > 0) ? fmtKg(p.lo) : '';
+        const prev = prevUsed(wn, di, ex.name);
+        const nSets = Math.max(1, Math.min(10, ex.sets || 1));
+        let ph = sugg;
+        const setsHtml = Array.from({ length: nSets }, (_, si) => {
+          const v = used[si];
+          const html = `<label class="set-in ${v ? 'filled' : ''}"><span>S${si + 1}</span><input inputmode="decimal" placeholder="${ph || '—'}" data-sugg="${sugg}" data-used="${usedKey}" data-set="${si}" value="${v ? fmtKg(v) : ''}" aria-label="Série ${si + 1} kg"></label>`;
+          if (v) ph = fmtKg(v);
+          return html;
+        }).join('');
+        const allDone = used.filter(Boolean).length >= nSets;
+        return `<div class="ex ${allDone ? 'tick' : ''}">
           <div class="ex-name">${esc(ex.name)}${p.main ? '<span class="ex-main-badge">PRINCIPAL</span>' : ''}</div>
           <div class="ex-scheme">${ex.sets}×${esc(ex.reps)}${/^s(\/lado)?$/.test(ex.note) ? ' ' + esc(ex.note) : ''}</div>
           ${ex.note && !/^s(\/lado)?$/.test(ex.note) ? `<div class="muted" style="grid-column:1/-1;font-size:15px">${esc(ex.note)}</div>` : ''}
           <div class="ex-target">${target}
-            ${showLog ? `<label class="log-input"><input inputmode="decimal" placeholder="—" data-used="${usedKey}" value="${S.used[usedKey] || ''}"><span>KG</span></label>` : ''}
           </div>
+          ${showLog ? `<div class="sets-log"><div class="sets-row" style="--n:${nSets}">${setsHtml}</div>
+            <div class="sets-meta"><span>${unit} por série</span>${prev ? `<span>Semana anterior: ${prev}</span>` : ''}</div></div>` : ''}
         </div>`;
       }).join('');
     } else {
@@ -293,8 +321,29 @@
       const k = b.dataset.check; S.done[k] = !S.done[k]; if (!S.done[k]) delete S.done[k]; save(); render();
       if (S.done[k]) toast('Missão cumprida ✔');
     });
-    document.querySelectorAll('[data-used]').forEach(inp => inp.onchange = () => {
-      const n = parseNum(inp.value); if (n) S.used[inp.dataset.used] = n; else delete S.used[inp.dataset.used]; save();
+    document.querySelectorAll('[data-used]').forEach(inp => {
+      // toque num campo vazio: preenche com a sugestão (carga da série anterior ou alvo)
+      inp.onfocus = () => { if (!inp.value && inp.placeholder && inp.placeholder !== '—') { inp.value = inp.placeholder; inp.select(); } };
+      inp.onchange = inp.onblur = () => {
+        const k = inp.dataset.used, si = +inp.dataset.set, n = parseNum(inp.value);
+        if ((n || null) === (((S.used[k] || [])[si]) || null)) return;
+        const arr = (S.used[k] || []).slice(); arr[si] = n || null;
+        while (arr.length && !arr[arr.length - 1]) arr.pop();
+        if (arr.length) S.used[k] = arr; else delete S.used[k];
+        save();
+        // atualiza no sítio (sem redesenhar, para não perder o foco na série seguinte)
+        const inputs = [...document.querySelectorAll(`[data-used="${k}"]`)];
+        let ph = inputs[0].dataset.sugg || '';
+        inputs.forEach((el, j) => {
+          const v = (S.used[k] || [])[j];
+          el.parentElement.classList.toggle('filled', !!v);
+          if (j !== si || v) el.value = v ? fmtKg(v) : '';
+          el.placeholder = ph || '—';
+          if (v) ph = fmtKg(v);
+        });
+        const filled = (S.used[k] || []).filter(Boolean).length;
+        inp.closest('.ex').classList.toggle('tick', filled >= inputs.length);
+      };
     });
     document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => openRmSheet(b.dataset.rm));
     document.querySelectorAll('[data-gobw]').forEach(b => b.onclick = () => { ui.rmGroup = 'Principais'; go('cargas'); });
