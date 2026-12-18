@@ -33,6 +33,7 @@ Testar localmente: `python3 -m http.server` e abrir http://localhost:8000.
 ⚙ Definições → **Modo PT** (protegido por PIN neste telemóvel).
 - Criar alunos e, para cada um, alterar por semana/dia: exercícios AM (nome, séries, reps, nota, 1RM associada), sessões PM, % de carga e RIR.
 - "Copiar este dia para as outras semanas do bloco" e "Repor dia original".
+- **Importar de PDF**: "Novo aluno a partir de PDF" ou ⋯ → "Importar plano de um PDF". O PDF tem de seguir o mesmo modelo do plano original (páginas `SEMANA 01 …`, linha `Bloco N · RIR x · …`, `CARGAS … a–b% 1RM` e tabela Dia / AM / PM) e ter texto (não digitalizado). A leitura é feita no telemóvel com pdf.js (`lib/pdfjs`, `js/pdfimport.js`); semanas em falta ficam como o plano base e exercícios novos aparecem com RIR até lhes ligar uma 1RM no editor.
 - **Enviar**: gera um link (WhatsApp, partilhar ou copiar). O aluno abre-o e carrega em "Instalar plano"; as cargas e registos dele mantêm-se.
 - O link leva apenas as diferenças em relação ao plano base (`js/plancodec.js`), comprimidas.
 - O PIN só impede o acesso casual a partir deste telemóvel; não é uma proteção forte.

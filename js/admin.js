@@ -82,7 +82,8 @@ window.ADMIN = (() => {
       </div>
       <div class="section-title">Alunos</div>
       ${cards || '<p class="muted" style="text-align:center;padding:10px">Ainda não há alunos.</p>'}
-      <button class="btn orange block" id="admNew" style="margin-top:12px">＋ Novo aluno</button>
+      <div class="adm-new"><button class="btn orange" id="admNew">＋ Novo aluno</button><button class="btn" id="admNewPdf">📄 Novo aluno a partir de PDF</button></div>
+      <input type="file" id="admPdfFile" accept="application/pdf,.pdf" hidden>
       <div class="section-title">Segurança</div>
       <button class="btn ghost block" id="admPin">Mudar PIN</button>
       <p class="muted" style="font-size:13px;margin-top:10px">Os alunos e planos ficam guardados apenas neste telemóvel. Usa <b>⋯ → Exportar</b> para guardar uma cópia.</p>`;
@@ -94,12 +95,14 @@ window.ADMIN = (() => {
       const st = { id: 's' + Date.now().toString(36), name, w: {}, updated: new Date().toISOString() };
       AD.students.push(st); save(); A.sid = st.id; A.week = 1; A.day = 0; app().render(); window.scrollTo(0, 0);
     });
+    $('#admNewPdf').onclick = () => pickPdf(null);
     $$('[data-edit]').forEach(b => b.onclick = () => { A.sid = b.dataset.edit; A.week = 1; A.day = 0; app().render(); window.scrollTo(0, 0); });
     $$('[data-send]').forEach(b => b.onclick = () => send(b.dataset.send));
     $$('[data-more]').forEach(b => b.onclick = () => {
       const st = AD.students.find(s => s.id === b.dataset.more);
       openSheet(`<h3>${esc(st.name)}</h3>
         <div class="stack">
+          <button class="btn block" id="mPdf">📄 Importar plano de um PDF</button>
           <button class="btn ghost block" id="mRen">Mudar nome</button>
           <button class="btn ghost block" id="mDup">Duplicar (novo aluno com este plano)</button>
           <button class="btn ghost block" id="mMe">Testar este plano neste telemóvel</button>
@@ -108,6 +111,7 @@ window.ADMIN = (() => {
           <button class="btn danger block" id="mDel">Apagar aluno</button>
           <button class="btn ghost block" data-close>Fechar</button>
         </div><input type="file" id="mFile" accept="application/json" hidden>`);
+      $('#mPdf').onclick = () => { closeSheet(); pickPdf(st.id); };
       $('#mRen').onclick = () => askName('Mudar nome', st.name, name => { st.name = name; touch(st); app().render(); });
       $('#mDup').onclick = () => askName('Nome do novo aluno', st.name + ' (cópia)', name => {
         AD.students.push({ id: 's' + Date.now().toString(36), name, w: PC.clone(st.w), updated: new Date().toISOString() }); save(); app().render();
@@ -148,6 +152,73 @@ window.ADMIN = (() => {
       <div class="row"><button class="btn ghost" data-close style="flex:1">Cancelar</button><button class="btn orange" id="askOk" style="flex:1.4">OK</button></div>`);
     setTimeout(() => $('#askN').focus(), 50);
     $('#askOk').onclick = () => { const n = $('#askN').value.trim(); if (!n) { toast('Escreve um nome'); return; } closeSheet(); cb(n); };
+  }
+
+  // ------------------------------------------------------------------ importar PDF
+  function pickPdf(sid) {
+    const inp = $('#admPdfFile');
+    if (!inp) return;
+    inp.value = '';
+    inp.onchange = () => { const f = inp.files[0]; if (f) importPdf(f, sid); };
+    inp.click();
+  }
+  async function importPdf(file, sid) {
+    const { openSheet, closeSheet, esc, toast, EX_MAP } = app();
+    openSheet('<h3>A ler o PDF…</h3><p>Isto pode demorar alguns segundos.</p>');
+    let res;
+    try { res = await window.PdfImport.fromFile(await file.arrayBuffer()); }
+    catch (e) {
+      openSheet(`<h3>Não foi possível ler o PDF</h3><p>O ficheiro parece danificado ou não é um PDF válido.</p><p class="muted mono" style="font-size:12px">${esc(String(e && e.message || e))}</p><button class="btn ghost block" data-close>Fechar</button>`);
+      return;
+    }
+    const weeks = res.weeks.filter(w => w.n >= 1 && w.n <= PC.BASE.length).sort((a, b) => a.n - b.n);
+    if (!weeks.length) {
+      openSheet(`<h3>Formato não reconhecido</h3><p>Não encontrei semanas neste PDF. O importador lê PDFs feitos no mesmo modelo do plano (páginas "SEMANA 01 …" com a tabela Dia / AM / PM). PDFs digitalizados (fotografias) não têm texto para ler.</p><button class="btn ghost block" data-close>Fechar</button>`);
+      return;
+    }
+    // guardar só as diferenças em relação ao plano base
+    const w = {};
+    weeks.forEach(wk => {
+      const b = PC.BASE[wk.n - 1];
+      PC.setWeek(w, wk.n, wk.pct || b.pct, Number.isFinite(wk.rir) ? wk.rir : b.rir);
+      wk.days.forEach(d => {
+        const di = b.days.findIndex(x => x.d === d.d);
+        if (di >= 0) PC.setDay(w, wk.n, di, { d: d.d, am: d.am, pm: d.pm });
+      });
+    });
+    const unknown = [...new Set(weeks.flatMap(wk => wk.days.flatMap(d => d.am && d.am.kind === 'lift' ? d.am.ex.map(e => e.name) : [])))]
+      .filter(n => !(n in EX_MAP));
+    const missing = PC.BASE.map((_, i) => i + 1).filter(n => !weeks.some(wk => wk.n === n));
+    const extra = res.weeks.length - weeks.length;
+    const nDays = weeks.reduce((a, wk) => a + wk.days.length, 0);
+    const changes = PC.count(w);
+    const st = sid ? AD.students.find(s => s.id === sid) : null;
+    const guess = file.name.replace(/\.pdf$/i, '').replace(/^Tactical[_ -]?Hybrid[_ -]?/i, '').replace(/_+/g, ' ').trim();
+    openSheet(`
+      <h3>PDF lido ✔</h3>
+      <div class="adm-sum">
+        <div><b class="mono">${weeks.length}</b><small>semanas</small></div>
+        <div><b class="mono">${nDays}</b><small>dias</small></div>
+        <div><b class="mono">${changes}</b><small>diferenças</small></div>
+      </div>
+      <p>${changes ? `${changes} alteraç${changes === 1 ? 'ão' : 'ões'} em relação ao plano base.` : 'Este PDF é igual ao plano base (sem alterações).'}</p>
+      ${missing.length ? `<p>⚠ Semanas que não estão no PDF (ficam como o plano base): ${missing.join(', ')}</p>` : ''}
+      ${extra > 0 ? `<p>⚠ ${extra} semana(s) além da ${PC.BASE.length} foram ignoradas.</p>` : ''}
+      ${res.warnings.length ? `<p>⚠ ${res.warnings.map(esc).join('<br>')}</p>` : ''}
+      ${unknown.length ? `<p>Exercícios novos (aparecem ao aluno com "RIR" até lhes ligares uma 1RM no editor):<br><b>${unknown.map(esc).join(', ')}</b></p>` : ''}
+      ${st ? `<p><b>Atenção:</b> substitui o plano atual de ${esc(st.name)}.</p>`
+           : `<div class="set-row"><input class="txt-input" id="pdfName" value="${esc(guess)}" placeholder="Nome do aluno"></div>`}
+      <div class="row"><button class="btn ghost" data-close style="flex:1">Cancelar</button><button class="btn orange" id="pdfOk" style="flex:1.4">${st ? 'Substituir plano' : 'Criar aluno'}</button></div>`);
+    $('#pdfOk').onclick = () => {
+      let target = st;
+      if (!target) {
+        const name = $('#pdfName').value.trim(); if (!name) { toast('Escreve um nome'); return; }
+        target = { id: 's' + Date.now().toString(36), name, w: {} }; AD.students.push(target);
+      }
+      target.w = w; target.src = file.name; touch(target);
+      closeSheet(); A.sid = target.id; A.week = 1; A.day = 0; app().render(); window.scrollTo(0, 0);
+      toast('Plano importado do PDF');
+    };
   }
 
   // ------------------------------------------------------------------ editor
