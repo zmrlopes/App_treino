@@ -30,7 +30,7 @@ e regenerar `data/plan.js` (ver início do ficheiro). Exercícios novos têm de 
 Testar localmente: `python3 -m http.server` e abrir http://localhost:8000.
 
 ## Modo PT (administrador)
-⚙ Definições → **Modo PT** (protegido por PIN neste telemóvel).
+Primeira vez: abrir **…/App_treino/#pt** (o botão não aparece aos alunos). Depois de criado o PIN, fica em ⚙ Definições → **Modo PT** nesse telemóvel.
 - Criar alunos e, para cada um, alterar por semana/dia: exercícios AM (nome, séries, reps, nota, 1RM associada), sessões PM, % de carga e RIR.
 - "Copiar este dia para as outras semanas do bloco" e "Repor dia original".
 - **Importar de PDF**: "Novo aluno a partir de PDF" ou ⋯ → "Importar plano de um PDF". O PDF tem de seguir o mesmo modelo do plano original (páginas `SEMANA 01 …`, linha `Bloco N · RIR x · …`, `CARGAS … a–b% 1RM` e tabela Dia / AM / PM) e ter texto (não digitalizado). A leitura é feita no telemóvel com pdf.js (`lib/pdfjs`, `js/pdfimport.js`); semanas em falta ficam como o plano base e exercícios novos aparecem com RIR até lhes ligar uma 1RM no editor.

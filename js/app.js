@@ -708,8 +708,7 @@
       <div class="set-row"><label>Recebeste um link do PT? Cola-o aqui</label>
         <div class="row"><input class="txt-input" id="stCode" placeholder="https://…#p=…" style="flex:1"><button class="btn" id="stImport">OK</button></div></div>
       ${S.custom ? '<button class="btn ghost block" id="stBase">Voltar ao plano base</button>' : ''}
-      <div class="section-title">Personal trainer</div>
-      <button class="btn ghost block" id="stAdmin">🔒 Modo PT (administrador)</button>
+      ${window.ADMIN.hasData() ? '<div class="section-title">Personal trainer</div><button class="btn ghost block" id="stAdmin">🔒 Modo PT (administrador)</button>' : ''}
       <div class="section-title">Zona de perigo</div>
       <button class="btn danger block" id="stReset">Apagar todos os dados</button>
       <p class="muted mono" style="text-align:center;font-size:12px;margin-top:12px">Versão ${CFG.APP_VERSION || ''}</p>
@@ -728,7 +727,7 @@
     const sb = $('#stBase'); if (sb) sb.onclick = () => {
       if (confirm('Voltar ao plano base do PDF? As alterações do PT deixam de aparecer.')) { delete S.custom; save(); applyCustom(); closeSheet(); render(); toast('Plano base reposto'); }
     };
-    $('#stAdmin').onclick = () => { closeSheet(); window.ADMIN.open(); };
+    const sa = $('#stAdmin'); if (sa) sa.onclick = () => { closeSheet(); window.ADMIN.open(); };
     $('#stReset').onclick = () => {
       if (confirm('Apagar cargas, registos e progresso? Esta ação não pode ser desfeita.')) {
         localStorage.removeItem(STORE_KEY); S = load(); applyCustom(); ui.week = null; closeSheet(); render();
@@ -781,6 +780,8 @@
     };
   }
   function checkHash() {
+    // link do PT: …/App_treino/#pt abre o Modo PT (o botão nas definições só aparece depois de ativado)
+    if (/^#pt$/i.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search); window.ADMIN.open(); return; }
     const m = location.hash.match(/[#&]([pc])=([A-Za-z0-9_-]+)/);
     if (!m) return;
     history.replaceState(null, '', location.pathname + location.search);

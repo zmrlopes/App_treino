@@ -4,7 +4,7 @@
  */
 window.APP_CONFIG = {
   APP_NAME: 'KAPANGA TRAIN',
-  APP_VERSION: '11 · link curto',
+  APP_VERSION: '12',
   APP_TAGLINE: 'Tactical Hybrid',
   COACH: 'PT',
 };
