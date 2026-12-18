@@ -402,3 +402,25 @@ a.btn { text-decoration: none; }
 .adm-sum > div { border: 1px solid var(--line, #3a3f2c); border-radius: 6px; padding: 8px; text-align: center; }
 .adm-sum b { display: block; font-size: 24px; color: var(--orange, #e0862e); }
 .adm-sum small { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; opacity: .75; }
+
+/* comentários do aluno para o PT */
+.note-btn { margin-left: 8px; width: 34px; height: 30px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg2); font-size: 15px; cursor: pointer; filter: grayscale(1); opacity: .7; vertical-align: middle; }
+.note-btn.on { filter: none; opacity: 1; border-color: var(--green); }
+.note-btn.warn { filter: none; opacity: 1; border-color: var(--orange); }
+.session-head .note-btn { margin-left: auto; margin-right: 8px; }
+.ex-note { grid-column: 1 / -1; margin: 6px 14px 12px; border-left: 3px solid var(--orange); background: var(--bg2); padding: 8px 10px; border-radius: 0 4px 4px 0; font-size: 15px; cursor: pointer; display: grid; gap: 2px; }
+.ex .ex-note { margin: 6px 0 0; }
+.ex-note small { font-family: var(--mono); font-size: 12px; }
+.ex-note small.ok { color: var(--green); }
+.ex-note small.pend { color: var(--orange); }
+.note-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.note-quick .chip { border: 1px solid var(--line); background: var(--bg2); color: var(--text); border-radius: 16px; padding: 6px 10px; font-size: 14px; font-family: inherit; cursor: pointer; }
+.adm-note { display: block; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 8px; color: var(--text); font: inherit; font-size: 15px; border-left: 3px solid var(--orange); cursor: pointer; }
+.adm-note-h { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.adm-notes { padding: 12px 14px; margin-bottom: 12px; border-left: 3px solid var(--orange); }
+.adm-nrow { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.adm-nrow:last-of-type { border-bottom: 0; }
+.adm-nrow.ok { opacity: .55; }
+.adm-nrow .btn { padding: 0 10px; height: 38px; font-size: 13px; }
+.adm-wk.note::before { content: ''; position: absolute; bottom: 3px; left: 50%; margin-left: -8px; width: 16px; height: 3px; border-radius: 2px; background: var(--khaki); }
+.day .dots i.note { background: var(--khaki); }

@@ -19,6 +19,7 @@ window.ADMIN = (() => {
   const $$ = s => document.querySelectorAll(s);
   const student = () => AD.students.find(s => s.id === A.sid);
   const touch = st => { st.updated = new Date().toISOString(); save(); };
+  const openNotes = st => (st.notes || []).filter(n => !n.ok);
   const fmtDate = iso => iso ? new Date(iso).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : '—';
 
   async function hashPin(pin) {
@@ -54,7 +55,11 @@ window.ADMIN = (() => {
     $('#pinGo').onclick = go;
     $('#pinA').onkeydown = e => { if (e.key === 'Enter' && !first) go(); };
   }
-  function enter() { A.sid = null; app().setTab('admin'); app().render(); window.scrollTo(0, 0); }
+  function enter() {
+    A.sid = null;
+    if (A.goto) { const [w, d] = A.goto.k.split('-').map(Number); A.sid = A.goto.sid; A.week = w || 1; A.day = d || 0; A.goto = null; }
+    app().setTab('admin'); app().render(); window.scrollTo(0, 0);
+  }
   function exit() { A.unlocked = false; A.sid = null; app().go('missao'); }
 
   // ------------------------------------------------------------------ vistas
@@ -64,9 +69,9 @@ window.ADMIN = (() => {
   function viewList() {
     const { esc } = app();
     const cards = AD.students.map(st => {
-      const n = PC.count(st.w);
+      const n = PC.count(st.w), nc = openNotes(st).length;
       return `<div class="card adm-st">
-        <div class="adm-st-top"><div><div class="adm-st-name">${esc(st.name)}</div>
+        <div class="adm-st-top"><div><div class="adm-st-name">${esc(st.name)}${nc ? ` <span class="pill orange">💬 ${nc}</span>` : ''}</div>
           <div class="muted mono" style="font-size:13px">${n} alteraç${n === 1 ? 'ão' : 'ões'} · editado ${fmtDate(st.updated)}${st.sent ? ' · enviado ' + fmtDate(st.sent) : ''}</div></div></div>
         <div class="adm-st-act">
           <button class="btn" data-edit="${st.id}">Editar</button>
@@ -80,10 +85,14 @@ window.ADMIN = (() => {
           <button class="btn ghost" id="admExit">Sair</button></div>
         <p class="muted" style="margin:10px 0 0;font-size:15px;line-height:1.35">Cria um aluno, ajusta o plano dele e carrega em <b>Enviar</b> para lhe mandares um link por WhatsApp. O aluno abre o link e o plano fica instalado na app dele.</p>
       </div>
+      ${inbox()}
       <div class="section-title">Alunos</div>
       ${cards || '<p class="muted" style="text-align:center;padding:10px">Ainda não há alunos.</p>'}
       <div class="adm-new"><button class="btn orange" id="admNew">＋ Novo aluno</button><button class="btn" id="admNewPdf">📄 Novo aluno a partir de PDF</button></div>
       <input type="file" id="admPdfFile" accept="application/pdf,.pdf" hidden>
+      <div class="section-title">O teu WhatsApp</div>
+      <div class="set-row"><input class="txt-input" id="admPhone" inputmode="tel" placeholder="Ex.: 351912345678" value="${esc(AD.phone || '')}"></div>
+      <p class="muted" style="font-size:13px;margin-top:6px">Vai junto com o plano: quando o aluno comenta um exercício, o WhatsApp abre já na tua conversa. Indicativo do país sem + nem espaços.</p>
       <div class="section-title">Segurança</div>
       <button class="btn ghost block" id="admPin">Mudar PIN</button>
       <p class="muted" style="font-size:13px;margin-top:10px">Os alunos e planos ficam guardados apenas neste telemóvel. Usa <b>⋯ → Exportar</b> para guardar uma cópia.</p>`;
@@ -96,6 +105,12 @@ window.ADMIN = (() => {
       AD.students.push(st); save(); A.sid = st.id; A.week = 1; A.day = 0; app().render(); window.scrollTo(0, 0);
     });
     $('#admNewPdf').onclick = () => pickPdf(null);
+    $('#admPhone').onchange = () => {
+      const v = $('#admPhone').value.replace(/\D/g, '');
+      if (v && v.length < 9) { toast('Número inválido'); return; }
+      AD.phone = v; save(); $('#admPhone').value = v; toast(v ? 'Número guardado — reenvia o plano aos alunos' : 'Número removido');
+    };
+    $$('[data-gonote]').forEach(b => b.onclick = () => { const [sid, k] = b.dataset.gonote.split('|'); A.goto = { sid, k }; enter(); });
     $$('[data-edit]').forEach(b => b.onclick = () => { A.sid = b.dataset.edit; A.week = 1; A.day = 0; app().render(); window.scrollTo(0, 0); });
     $$('[data-send]').forEach(b => b.onclick = () => send(b.dataset.send));
     $$('[data-more]').forEach(b => b.onclick = () => {
@@ -152,6 +167,49 @@ window.ADMIN = (() => {
       <div class="row"><button class="btn ghost" data-close style="flex:1">Cancelar</button><button class="btn orange" id="askOk" style="flex:1.4">OK</button></div>`);
     setTimeout(() => $('#askN').focus(), 50);
     $('#askOk').onclick = () => { const n = $('#askN').value.trim(); if (!n) { toast('Escreve um nome'); return; } closeSheet(); cb(n); };
+  }
+
+  // ------------------------------------------------------------------ comentários dos alunos
+  function inbox() {
+    const { esc, noteWhere } = app();
+    const items = AD.students.flatMap(st => openNotes(st).map(n => ({ st, n }))).sort((a, b) => b.n.t - a.n.t);
+    if (!items.length) return '';
+    return `<div class="section-title">Comentários por resolver</div>
+      ${items.map(({ st, n }) => `<button class="card adm-note" data-gonote="${st.id}|${n.k}">
+        <div class="adm-note-h"><b>${esc(st.name)}</b><span class="muted mono">${esc(noteWhere(n.k))}</span></div>
+        <div><b>${esc(n.ex)}</b>: ${esc(n.tx)}</div></button>`).join('')}`;
+  }
+  function hasData() { return !!AD.pin || AD.students.length > 0; }
+  function receiveComments(obj) {
+    const { openSheet, closeSheet, esc, toast, noteWhere } = app();
+    const attach = st => {
+      st.notes = st.notes || [];
+      let added = 0;
+      obj.c.forEach(([k, ex, tx, t]) => {
+        if (!/^\d+-\d+-(\d+|am|pm)$/.test(k)) return;
+        if (st.notes.some(n => n.k === k && n.t === t)) return;
+        st.notes.push({ k, ex: String(ex || ''), tx: String(tx || ''), t: +t || Date.now(), ok: false }); added++;
+      });
+      touch(st);
+      openSheet(`<h3>💬 ${esc(st.name)}</h3>
+        <p>${added ? `${added} comentário${added > 1 ? 's' : ''} novo${added > 1 ? 's' : ''} guardado${added > 1 ? 's' : ''} no aluno.` : 'Estes comentários já estavam guardados.'}</p>
+        ${obj.c.map(c => `<p>• ${esc(noteWhere(c[0]))} · <b>${esc(c[1])}</b>: ${esc(c[2])}</p>`).join('')}
+        <div class="row"><button class="btn ghost" data-close style="flex:1">Fechar</button><button class="btn orange" id="cGo" style="flex:1.4">Ver e alterar</button></div>`);
+      $('#cGo').onclick = () => { closeSheet(); A.goto = { sid: st.id, k: obj.c[0][0] }; open(); };
+    };
+    let st = AD.students.find(x => obj.s && x.id === obj.s)
+      || AD.students.find(x => obj.a && x.name.trim().toLowerCase() === String(obj.a).trim().toLowerCase());
+    if (st) return attach(st);
+    openSheet(`<h3>Comentários de ${esc(obj.a || 'aluno')}</h3>
+      <p>A que aluno pertencem?</p>
+      <div class="stack">${AD.students.map(x => `<button class="btn block" data-pick="${x.id}">${esc(x.name)}</button>`).join('')}
+        <button class="btn orange block" id="cNew">＋ Criar aluno "${esc(obj.a || 'Aluno')}"</button>
+        <button class="btn ghost block" data-close>Cancelar</button></div>`);
+    $$('[data-pick]').forEach(b => b.onclick = () => attach(AD.students.find(x => x.id === b.dataset.pick)));
+    $('#cNew').onclick = () => {
+      const nst = { id: 's' + Date.now().toString(36), name: String(obj.a || 'Aluno'), w: {} };
+      AD.students.push(nst); attach(nst);
+    };
   }
 
   // ------------------------------------------------------------------ importar PDF
@@ -228,9 +286,20 @@ window.ADMIN = (() => {
     const block = window.PLAN.blocks[w.block - 1];
     const d = w.days[A.day];
     const wChanged = st.w[A.week] && (st.w[A.week].p || st.w[A.week].r != null);
-    const dayChips = w.days.map((dd, i) => `<button class="day ${i === A.day ? 'sel' : ''}" data-aday="${i}">${dd.d}<span class="dots">${PC.isDayChanged(st.w, A.week, i) ? '<i class="on chg"></i>' : '<i></i>'}</span></button>`).join('');
+    const pend = openNotes(st);
+    const noteAt = (wn, di) => pend.some(n => n.k.startsWith(`${wn}-${di}-`));
+    const dayChips = w.days.map((dd, i) => `<button class="day ${i === A.day ? 'sel' : ''}" data-aday="${i}">${dd.d}<span class="dots">${PC.isDayChanged(st.w, A.week, i) ? '<i class="on chg"></i>' : '<i></i>'}${noteAt(A.week, i) ? '<i class="note"></i>' : ''}</span></button>`).join('');
     const changedWeeks = new Set(Object.keys(st.w).map(Number));
-    const weekStrip = window.PLAN.weeks.map(x => `<button class="adm-wk ${x.n === A.week ? 'on' : ''} ${changedWeeks.has(x.n) ? 'chg' : ''}" data-aweek="${x.n}">${pad(x.n)}</button>`).join('');
+    const noteWeeks = new Set(pend.map(n => +n.k.split('-')[0]));
+    const weekStrip = window.PLAN.weeks.map(x => `<button class="adm-wk ${x.n === A.week ? 'on' : ''} ${changedWeeks.has(x.n) ? 'chg' : ''} ${noteWeeks.has(x.n) ? 'note' : ''}" data-aweek="${x.n}">${pad(x.n)}</button>`).join('');
+    const dayNotes = (st.notes || []).map((n, idx) => ({ n, idx })).filter(({ n }) => n.k.startsWith(`${A.week}-${A.day}-`));
+    const notesBox = dayNotes.length ? `<div class="card adm-notes">
+      ${dayNotes.map(({ n, idx }) => `<div class="adm-nrow ${n.ok ? 'ok' : ''}">
+        <div><div><b>💬 ${esc(n.ex)}</b>${/-(am|pm)$/.test(n.k) ? '' : ` <span class="muted mono" style="font-size:12px">exercício ${+n.k.split('-')[2] + 1}</span>`}</div>
+          <div>${esc(n.tx)}</div><div class="muted mono" style="font-size:12px">${new Date(n.t).toLocaleDateString('pt-PT')}${n.ok ? ' · resolvido' : ''}</div></div>
+        <button class="btn ${n.ok ? 'ghost' : ''}" data-nres="${idx}">${n.ok ? 'Reabrir' : 'Resolvido ✔'}</button></div>`).join('')}
+      ${dayNotes.some(({ n }) => !n.ok) ? '<p class="muted" style="font-size:13px;margin:8px 0 0">Altera o exercício em baixo, marca como resolvido e carrega em <b>Enviar</b> para o aluno receber o plano novo.</p>' : ''}
+      </div>` : '';
     const rmOpts = sel => `<option value="" ${!sel ? 'selected' : ''}>Auto</option><option value="-" ${sel === '-' ? 'selected' : ''}>Sem 1RM (RIR)</option>` +
       LIFTS.map(l => `<option value="${l.key}" ${sel === l.key ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
     const autoLabel = name => { const m = EX_MAP[name]; return m ? `auto: ${esc(LIFT[m.k].name)}${m.f && m.f !== 1 ? ' ×' + String(m.f).replace('.', ',') : ''}${m.main ? ' · % semana' : ''}` : 'auto: sem 1RM → RIR'; };
@@ -272,6 +341,7 @@ window.ADMIN = (() => {
 
       <div class="days">${dayChips}</div>
       <div class="section-title">${DAY_FULL[d.d]} ${PC.isDayChanged(st.w, A.week, A.day) ? '<span class="pill orange">Alterado</span>' : ''}</div>
+      ${notesBox}
 
       <div class="card session">
         <div class="session-head"><div class="session-tag">AM</div><div class="session-title">Musculação / CrossFit</div>
@@ -314,6 +384,7 @@ window.ADMIN = (() => {
     $('#aNext').onclick = () => { if (A.week < 24) { A.week++; rerender(); } };
     $$('[data-aweek]').forEach(b => b.onclick = () => { A.week = +b.dataset.aweek; rerender(); });
     $$('[data-aday]').forEach(b => b.onclick = () => { A.day = +b.dataset.aday; rerender(); });
+    $$('[data-nres]').forEach(b => b.onclick = () => { const n = st.notes[+b.dataset.nres]; n.ok = !n.ok; touch(st); rerender(); });
 
     const saveWeek = () => {
       const lo = parseInt($('#aPctLo').value, 10), hi = parseInt($('#aPctHi').value, 10), rir = parseInt($('#aRir').value, 10);
@@ -357,7 +428,7 @@ window.ADMIN = (() => {
   async function send(id) {
     const { openSheet, esc, toast } = app();
     const st = AD.students.find(s => s.id === id);
-    const code = await PC.encode({ v: 1, n: st.name, t: Date.now(), w: st.w });
+    const code = await PC.encode({ v: 1, n: st.name, s: st.id, ph: AD.phone || '', t: Date.now(), w: st.w });
     const url = location.origin + location.pathname + '#p=' + code;
     const msg = `💪 ${window.APP_CONFIG.APP_NAME} — ${st.name}, o teu plano de treino está pronto. Abre este link no telemóvel:\n${url}`;
     openSheet(`
@@ -379,5 +450,5 @@ window.ADMIN = (() => {
     };
   }
 
-  return { open, view, bind };
+  return { open, view, bind, hasData, receiveComments };
 })();

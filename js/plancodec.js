@@ -76,11 +76,12 @@ window.PlanCodec = (() => {
   }
   async function decode(code) {
     code = String(code).trim();
-    const m = code.match(/[#&?]p=([A-Za-z0-9_-]+)/); if (m) code = m[1];
+    const m = code.match(/[#&?][pc]=([A-Za-z0-9_-]+)/); if (m) code = m[1];
     const kind = code[0], bytes = unb64(code.slice(1));
     const raw = kind === '1' ? await pipe(bytes, new DecompressionStream('deflate-raw')) : bytes;
     const obj = JSON.parse(new TextDecoder().decode(raw));
-    if (!obj || obj.v !== 1 || typeof obj.w !== 'object') throw new Error('plano inválido');
+    if (!obj || obj.v !== 1) throw new Error('link inválido');
+    if (obj.k === 'c' ? !Array.isArray(obj.c) : typeof obj.w !== 'object') throw new Error('link inválido');
     return obj;
   }
 

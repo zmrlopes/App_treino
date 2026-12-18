@@ -22,6 +22,7 @@
     done: {},             // "w-d-am" -> true
     used: {},             // "w-d-i" -> [kg série 1, kg série 2, …]
     logs: {},             // week -> {sono, energia, rpeAm, rpePm, dor, peso}
+    notes: {},            // "w-d-i" (ou "w-d-am"/"w-d-pm") -> {ex, tx, t, sent}  comentários para o PT
   });
   let S = load();
   // migração de chaves antigas de 1RM
@@ -36,6 +37,7 @@
   // Plano personalizado enviado pelo PT (só as diferenças em relação ao plano base)
   function applyCustom() { PLAN.weeks = window.PlanCodec.merge(S.custom ? S.custom.w : null); }
   applyCustom();
+  if (!S.notes) S.notes = {};
 
   const ui = { tab: 'missao', week: null, day: null, rmGroup: 'Principais', diaryWeek: null };
 
@@ -269,6 +271,7 @@
     const head = `<div class="session-head">
       <div class="session-tag">${slot.toUpperCase()}</div>
       <div class="session-title">${slot === 'am' ? 'Musculação / CrossFit' : 'Engine / CrossFit'}</div>
+      ${slot === 'pm' || d.am.kind !== 'lift' ? noteBtn(`${wn}-${di}-${slot}`, slot === 'am' ? 'Sessão AM' : 'Sessão PM') : ''}
       <button class="check ${done ? 'on' : ''}" data-check="${wn}-${di}-${slot}" aria-label="Marcar ${slot.toUpperCase()} como feito"><svg viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6"/></svg></button>
     </div>`;
     let body;
@@ -299,17 +302,18 @@
         const allDone = used.filter(Boolean).length >= nSets;
         return `<div class="ex ${allDone ? 'tick' : ''}">
           <div class="ex-name">${esc(ex.name)}${p.main ? '<span class="ex-main-badge">PRINCIPAL</span>' : ''}</div>
-          <div class="ex-scheme">${ex.sets}×${esc(ex.reps)}${/^s(\/lado)?$/.test(ex.note) ? ' ' + esc(ex.note) : ''}</div>
+          <div class="ex-scheme">${ex.sets}×${esc(ex.reps)}${/^s(\/lado)?$/.test(ex.note) ? ' ' + esc(ex.note) : ''}${noteBtn(usedKey, ex.name)}</div>
           ${ex.note && !/^s(\/lado)?$/.test(ex.note) ? `<div class="muted" style="grid-column:1/-1;font-size:15px">${esc(ex.note)}</div>` : ''}
           <div class="ex-target">${target}
           </div>
           ${showLog ? `<div class="sets-log"><div class="sets-row" style="--n:${nSets}">${setsHtml}</div>
             <div class="sets-meta"><span>${unit} por série</span>${prev ? `<span>Semana anterior: ${prev}</span>` : ''}</div></div>` : ''}
+          ${noteView(usedKey, ex.name)}
         </div>`;
       }).join('');
     } else {
       const text = slot === 'am' ? d.am.text : d.pm;
-      body = `<div class="session-text">${highlight(text)}</div>`;
+      body = `<div class="session-text">${highlight(text)}</div>${noteView(`${wn}-${di}-${slot}`)}`;
     }
     return `<div class="card session ${done ? 'done' : ''}">${head}${body}</div>`;
   }
@@ -346,11 +350,97 @@
       };
     });
     document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => openRmSheet(b.dataset.rm));
+    document.querySelectorAll('[data-note]').forEach(b => b.onclick = () => openNoteSheet(b.dataset.note, b.dataset.label));
+    document.querySelectorAll('[data-sendnotes]').forEach(b => b.onclick = sendNotes);
     document.querySelectorAll('[data-gobw]').forEach(b => b.onclick = () => { ui.rmGroup = 'Principais'; go('cargas'); });
     const bi = $('#blockInfo'); if (bi) bi.onclick = () => openBlockSheet(weekObj(ui.week).block);
     const gl = $('#goLoads'); if (gl) gl.onclick = () => { ui.rmGroup = 'Principais'; go('cargas'); };
     const rp = $('#restPeso'); if (rp) rp.onchange = () => { const n = parseNum(rp.value); S.logs[ui.week] = Object.assign({}, S.logs[ui.week], { peso: n || '' }); save(); toast('Peso registado'); };
     const td = $('#toDiary'); if (td) td.onclick = () => { ui.diaryWeek = ui.week; go('diario'); };
+  }
+
+  // ------------------------------------------------------------------ comentários para o PT
+  function noteBtn(key, label) {
+    const n = S.notes[key];
+    return `<button class="note-btn ${n ? (n.sent ? 'on' : 'warn') : ''}" data-note="${key}" data-label="${esc(label)}" aria-label="Comentário para o PT">💬</button>`;
+  }
+  function noteView(key, exName) {
+    const n = S.notes[key];
+    if (!n) return '';
+    const other = exName && n.ex && n.ex !== exName ? `<span class="muted"> (sobre ${esc(n.ex)})</span>` : '';
+    return `<div class="ex-note" data-note="${key}" data-label="${esc(exName || n.ex || '')}"><span>💬 ${esc(n.tx)}${other}</span>
+      ${n.sent ? '<small class="ok">Enviado ao PT ✔</small>' : '<small class="pend">Por enviar · toca para enviar</small>'}</div>`;
+  }
+  const NOTE_QUICK = ['Não consigo fazer este exercício', 'Tenho dor / lesão', 'Não tenho este equipamento', 'Carga demasiado pesada', 'Carga demasiado leve', 'Não sei executar'];
+  function noteWhere(key) {
+    const [wn, di] = key.split('-').map(Number);
+    const d = (PLAN.weeks[wn - 1] || {}).days ? PLAN.weeks[wn - 1].days[di] : null;
+    return `Semana ${pad(wn)} · ${d ? DAY_FULL[d.d] : ''}`;
+  }
+  function openNoteSheet(key, label) {
+    const n = S.notes[key];
+    openSheet(`
+      <h3>Comentário para o PT</h3>
+      <p class="muted" style="margin-top:-4px">${esc(noteWhere(key))} · <b>${esc(label)}</b></p>
+      <div class="note-quick">${NOTE_QUICK.map(q => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+      <textarea class="txt-input" id="noteTx" rows="4" placeholder="Ex.: não consigo fazer squat por dor no joelho esquerdo">${esc(n ? n.tx : '')}</textarea>
+      <div class="stack" style="margin-top:10px">
+        <button class="btn orange block" id="noteSend">Guardar e enviar ao PT</button>
+        <button class="btn ghost block" id="noteSave">Só guardar</button>
+        ${n ? '<button class="btn danger block" id="noteDel">Apagar comentário</button>' : ''}
+      </div>`);
+    const tx = $('#noteTx');
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+      tx.value = tx.value.trim() ? tx.value.trim() + '. ' + b.dataset.q : b.dataset.q; tx.focus();
+    });
+    const store = () => {
+      const v = tx.value.trim();
+      if (!v) { toast('Escreve o comentário'); return false; }
+      if (!n || n.tx !== v) S.notes[key] = { ex: label, tx: v, t: Date.now(), sent: false };
+      save(); return true;
+    };
+    $('#noteSave').onclick = () => { if (store()) { closeSheet(); render(); toast('Comentário guardado'); } };
+    $('#noteSend').onclick = () => { if (store()) { render(); sendNotes(); } };
+    const del = $('#noteDel'); if (del) del.onclick = () => { delete S.notes[key]; save(); closeSheet(); render(); };
+  }
+  async function sendNotes() {
+    const keys = Object.keys(S.notes).filter(k => !S.notes[k].sent);
+    if (!keys.length) { toast('Não há comentários por enviar'); return; }
+    const c = keys.map(k => { const n = S.notes[k]; return [k, n.ex, n.tx, n.t]; });
+    const who = S.athlete || (S.custom && S.custom.n) || 'Aluno';
+    const code = await window.PlanCodec.encode({ v: 1, k: 'c', s: S.custom && S.custom.s || '', a: who, c });
+    const url = location.origin + location.pathname + '#c=' + code;
+    const lines = keys.map(k => `• ${noteWhere(k)} · ${S.notes[k].ex}: ${S.notes[k].tx}`).join('\n');
+    const msg = `💬 ${CFG.APP_NAME} — comentário de ${who}:\n${lines}\n\nAbrir no Modo PT:\n${url}`;
+    const ph = (S.custom && S.custom.ph || '').replace(/\D/g, '');
+    openSheet(`
+      <h3>Enviar ao PT</h3>
+      <p>${keys.length} comentário${keys.length > 1 ? 's' : ''} por enviar. O PT recebe a mensagem no WhatsApp e abre o link para ver e alterar o plano.</p>
+      <div class="stack">
+        <a class="btn orange block" id="nWa" href="https://wa.me/${ph}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp${ph ? ' do PT' : ''}</a>
+        ${navigator.share ? '<button class="btn block" id="nShare">Partilhar…</button>' : ''}
+        <button class="btn ghost block" id="nCopy">Copiar mensagem</button>
+      </div>
+      ${ph ? '' : '<p class="muted" style="font-size:13px;margin-top:10px">No WhatsApp escolhe a conversa com o teu PT.</p>'}
+      <button class="btn ghost block" data-close style="margin-top:6px">Fechar</button>`);
+    const mark = () => { keys.forEach(k => { if (S.notes[k]) S.notes[k].sent = true; }); save(); render(); };
+    $('#nWa').onclick = () => { mark(); setTimeout(closeSheet, 300); };
+    const sh = $('#nShare'); if (sh) sh.onclick = async () => { try { await navigator.share({ text: msg }); mark(); closeSheet(); } catch (e) { /* cancelado */ } };
+    $('#nCopy').onclick = async () => {
+      try { await navigator.clipboard.writeText(msg); } catch (e) { prompt('Copia a mensagem:', msg); }
+      mark(); toast('Mensagem copiada — cola-a no WhatsApp do PT');
+    };
+  }
+  // link de comentários aberto neste telemóvel
+  async function receiveComments(code) {
+    let obj;
+    try { obj = await window.PlanCodec.decode(code); if (obj.k !== 'c' || !Array.isArray(obj.c)) throw 0; }
+    catch (e) { toast('Link inválido'); return; }
+    if (window.ADMIN && window.ADMIN.hasData()) { window.ADMIN.receiveComments(obj); return; }
+    openSheet(`<h3>Comentários de ${esc(obj.a || 'aluno')}</h3>
+      <p>Este link é para o PT abrir no telemóvel onde usa o <b>Modo PT</b>.</p>
+      ${obj.c.map(c => `<p>• ${esc(noteWhere(c[0]))} · <b>${esc(c[1])}</b>: ${esc(c[2])}</p>`).join('')}
+      <button class="btn ghost block" data-close>Fechar</button>`);
   }
 
   // ------------------------------------------------------------------ PLANO
@@ -668,6 +758,7 @@
     let obj;
     try { obj = await window.PlanCodec.decode(code); }
     catch (e) { toast('Link inválido'); return; }
+    if (obj.k === 'c') return receiveComments(code);
     const n = window.PlanCodec.count(obj.w);
     openSheet(`
       <h3>Plano do PT</h3>
@@ -675,22 +766,22 @@
       As tuas cargas máximas, registos e progresso mantêm-se.</p>
       <div class="row"><button class="btn ghost" data-close style="flex:1">Cancelar</button><button class="btn orange" id="rcvOk" style="flex:1.4">Instalar plano</button></div>`);
     $('#rcvOk').onclick = () => {
-      S.custom = { w: obj.w, n: obj.n || '', t: obj.t || 0, recv: new Date().toLocaleDateString('pt-PT') };
+      S.custom = { w: obj.w, n: obj.n || '', s: obj.s || '', ph: obj.ph || '', t: obj.t || 0, recv: new Date().toLocaleDateString('pt-PT') };
       if (!S.athlete && obj.n) S.athlete = String(obj.n).toUpperCase();
       save(); applyCustom(); closeSheet(); ui.week = null; ui.tab = 'missao'; render(); toast('Plano do PT instalado ✔');
     };
   }
   function checkHash() {
-    const m = location.hash.match(/[#&]p=([A-Za-z0-9_-]+)/);
+    const m = location.hash.match(/[#&]([pc])=([A-Za-z0-9_-]+)/);
     if (!m) return;
     history.replaceState(null, '', location.pathname + location.search);
-    receivePlan(m[1]);
+    if (m[1] === 'c') receiveComments(m[2]); else receivePlan(m[2]);
   }
 
   // API usada pelo modo PT (js/admin.js)
   window.APP = {
     get state() { return S; }, LIFTS, LIFT, EX_MAP, DAYS, DAY_FULL,
-    esc, fmtKg, pad, toast, openSheet, closeSheet, render, go,
+    esc, fmtKg, pad, toast, openSheet, closeSheet, render, go, noteWhere,
     setTab: t => { ui.tab = t; }, applyCustomTo: obj => { S.custom = obj; save(); applyCustom(); ui.week = null; },
   };
 
