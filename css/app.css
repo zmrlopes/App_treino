@@ -424,3 +424,7 @@ a.btn { text-decoration: none; }
 .adm-nrow .btn { padding: 0 10px; height: 38px; font-size: 13px; }
 .adm-wk.note::before { content: ''; position: absolute; bottom: 3px; left: 50%; margin-left: -8px; width: 16px; height: 3px; border-radius: 2px; background: var(--khaki); }
 .day .dots i.note { background: var(--khaki); }
+.ex-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-top: 6px; }
+.note-cta { border: 1px dashed var(--khaki); background: transparent; color: var(--khaki); border-radius: 4px; padding: 7px 12px; font-family: var(--mono); font-size: 13px; letter-spacing: .5px; cursor: pointer; }
+.note-cta:active { background: var(--bg2); }
+.session-head .note-btn { filter: none; opacity: 1; border-color: var(--khaki); }

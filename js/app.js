@@ -302,13 +302,13 @@
         const allDone = used.filter(Boolean).length >= nSets;
         return `<div class="ex ${allDone ? 'tick' : ''}">
           <div class="ex-name">${esc(ex.name)}${p.main ? '<span class="ex-main-badge">PRINCIPAL</span>' : ''}</div>
-          <div class="ex-scheme">${ex.sets}×${esc(ex.reps)}${/^s(\/lado)?$/.test(ex.note) ? ' ' + esc(ex.note) : ''}${noteBtn(usedKey, ex.name)}</div>
+          <div class="ex-scheme">${ex.sets}×${esc(ex.reps)}${/^s(\/lado)?$/.test(ex.note) ? ' ' + esc(ex.note) : ''}</div>
           ${ex.note && !/^s(\/lado)?$/.test(ex.note) ? `<div class="muted" style="grid-column:1/-1;font-size:15px">${esc(ex.note)}</div>` : ''}
           <div class="ex-target">${target}
           </div>
           ${showLog ? `<div class="sets-log"><div class="sets-row" style="--n:${nSets}">${setsHtml}</div>
             <div class="sets-meta"><span>${unit} por série</span>${prev ? `<span>Semana anterior: ${prev}</span>` : ''}</div></div>` : ''}
-          ${noteView(usedKey, ex.name)}
+          ${S.notes[usedKey] ? noteView(usedKey, ex.name) : `<div class="ex-actions"><button class="note-cta" data-note="${usedKey}" data-label="${esc(ex.name)}">💬 Comentar para o PT</button></div>`}
         </div>`;
       }).join('');
     } else {
@@ -704,6 +704,7 @@
       <button class="btn ghost block" id="stAdmin">🔒 Modo PT (administrador)</button>
       <div class="section-title">Zona de perigo</div>
       <button class="btn danger block" id="stReset">Apagar todos os dados</button>
+      <p class="muted mono" style="text-align:center;font-size:12px;margin-top:12px">Versão ${CFG.APP_VERSION || ''}</p>
       <p class="muted" style="font-size:14px;margin-top:12px">${esc(CFG.APP_NAME)} · ${esc(PLAN.title)} ${esc(PLAN.edition)} · dados guardados apenas neste telemóvel.</p>
     `);
     let round = S.rounding;
@@ -798,6 +799,13 @@
   window.addEventListener('hashchange', checkHash);
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    // quando há uma versão nova publicada, recarrega sozinha
+    const hadSW = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadSW || reloaded || document.querySelector('#sheet:not(.hidden)')) return;
+      reloaded = true; location.reload();
+    });
     navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
   }
 })();
