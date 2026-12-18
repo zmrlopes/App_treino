@@ -184,6 +184,8 @@ window.ADMIN = (() => {
     const { openSheet, closeSheet, esc, toast, noteWhere } = app();
     const attach = st => {
       st.notes = st.notes || [];
+      const weeks = PC.merge(st.w);
+      obj.c.forEach(c => { if (!c[1]) c[1] = app().noteLabel(c[0], weeks) || 'Exercício'; });
       let added = 0;
       obj.c.forEach(([k, ex, tx, t]) => {
         if (!/^\d+-\d+-(\d+|am|pm)$/.test(k)) return;

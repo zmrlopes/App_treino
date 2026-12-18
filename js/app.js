@@ -371,7 +371,15 @@
     return `<div class="ex-note" data-note="${key}" data-label="${esc(exName || n.ex || '')}"><span>💬 ${esc(n.tx)}${other}</span>
       ${n.sent ? '<small class="ok">Enviado ao PT ✔</small>' : '<small class="pend">Por enviar · toca para enviar</small>'}</div>`;
   }
-  const NOTE_QUICK = ['Não consigo fazer este exercício', 'Tenho dor / lesão', 'Não tenho este equipamento', 'Carga demasiado pesada', 'Carga demasiado leve', 'Não sei executar'];
+  const NOTE_QUICK = window.PlanCodec.QUICK;
+  // nome do exercício a partir da chave "semana-dia-índice" (ou -am/-pm) num plano
+  function noteLabel(key, weeks) {
+    const [wn, di, i] = key.split('-');
+    const d = ((weeks || PLAN.weeks)[+wn - 1] || { days: [] }).days[+di];
+    if (!d) return '';
+    if (i === 'am' || i === 'pm') return 'Sessão ' + i.toUpperCase();
+    return d.am && d.am.kind === 'lift' && d.am.ex[+i] ? d.am.ex[+i].name : '';
+  }
   function noteWhere(key) {
     const [wn, di] = key.split('-').map(Number);
     const d = (PLAN.weeks[wn - 1] || {}).days ? PLAN.weeks[wn - 1].days[di] : null;
@@ -406,9 +414,8 @@
   async function sendNotes() {
     const keys = Object.keys(S.notes).filter(k => !S.notes[k].sent);
     if (!keys.length) { toast('Não há comentários por enviar'); return; }
-    const c = keys.map(k => { const n = S.notes[k]; return [k, n.ex, n.tx, n.t]; });
     const who = S.athlete || (S.custom && S.custom.n) || 'Aluno';
-    const code = await window.PlanCodec.encode({ v: 1, k: 'c', s: S.custom && S.custom.s || '', a: who, c });
+    const code = window.PlanCodec.encodeNotes(S.custom && S.custom.s || '', who, keys.map(k => [k, S.notes[k].tx, S.notes[k].t]));
     const url = location.origin + location.pathname + '#c=' + code;
     const lines = keys.map(k => `• ${noteWhere(k)} · ${S.notes[k].ex}: ${S.notes[k].tx}`).join('\n');
     const msg = `💬 ${CFG.APP_NAME} — comentário de ${who}:\n${lines}\n\nAbrir no Modo PT:\n${url}`;
@@ -437,6 +444,7 @@
     try { obj = await window.PlanCodec.decode(code); if (obj.k !== 'c' || !Array.isArray(obj.c)) throw 0; }
     catch (e) { toast('Link inválido'); return; }
     if (window.ADMIN && window.ADMIN.hasData()) { window.ADMIN.receiveComments(obj); return; }
+    obj.c.forEach(c => { if (!c[1]) c[1] = noteLabel(c[0]); });
     openSheet(`<h3>Comentários de ${esc(obj.a || 'aluno')}</h3>
       <p>Este link é para o PT abrir no telemóvel onde usa o <b>Modo PT</b>.</p>
       ${obj.c.map(c => `<p>• ${esc(noteWhere(c[0]))} · <b>${esc(c[1])}</b>: ${esc(c[2])}</p>`).join('')}
@@ -782,7 +790,7 @@
   // API usada pelo modo PT (js/admin.js)
   window.APP = {
     get state() { return S; }, LIFTS, LIFT, EX_MAP, DAYS, DAY_FULL,
-    esc, fmtKg, pad, toast, openSheet, closeSheet, render, go, noteWhere,
+    esc, fmtKg, pad, toast, openSheet, closeSheet, render, go, noteWhere, noteLabel,
     setTab: t => { ui.tab = t; }, applyCustomTo: obj => { S.custom = obj; save(); applyCustom(); ui.week = null; },
   };
 

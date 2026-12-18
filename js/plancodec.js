@@ -74,10 +74,25 @@ window.PlanCodec = (() => {
     if (typeof CompressionStream === 'function') return '1' + b64(await pipe(raw, new CompressionStream('deflate-raw')));
     return '0' + b64(raw);
   }
+  // respostas rápidas dos comentários: vão no link só como número
+  const QUICK = ['Não consigo fazer este exercício', 'Tenho dor / lesão', 'Não tenho este equipamento', 'Carga demasiado pesada', 'Carga demasiado leve', 'Não sei executar'];
+  // comentários: formato curto '2' + base64(JSON [idAluno, nome, [[chave, texto|nº, t36]]])
+  function encodeNotes(sid, name, items) {
+    const arr = [sid || '', sid ? '' : (name || ''), items.map(([k, tx, t]) => {
+      const q = QUICK.indexOf(tx);
+      return [k, q >= 0 ? q : tx, Math.round(t / 1000).toString(36)];
+    })];
+    return '2' + b64(new TextEncoder().encode(JSON.stringify(arr)));
+  }
   async function decode(code) {
     code = String(code).trim();
     const m = code.match(/[#&?][pc]=([A-Za-z0-9_-]+)/); if (m) code = m[1];
     const kind = code[0], bytes = unb64(code.slice(1));
+    if (kind === '2') {
+      const [s, a, items] = JSON.parse(new TextDecoder().decode(bytes));
+      if (!Array.isArray(items)) throw new Error('link inválido');
+      return { v: 1, k: 'c', s, a, c: items.map(([k, tx, t]) => [String(k), '', typeof tx === 'number' ? (QUICK[tx] || '') : String(tx), parseInt(t, 36) * 1000]) };
+    }
     const raw = kind === '1' ? await pipe(bytes, new DecompressionStream('deflate-raw')) : bytes;
     const obj = JSON.parse(new TextDecoder().decode(raw));
     if (!obj || obj.v !== 1) throw new Error('link inválido');
@@ -85,5 +100,5 @@ window.PlanCodec = (() => {
     return obj;
   }
 
-  return { BASE, merge, setDay, setWeek, count, isDayChanged, encode, decode, clone, same };
+  return { QUICK, encodeNotes, BASE, merge, setDay, setWeek, count, isDayChanged, encode, decode, clone, same };
 })();
